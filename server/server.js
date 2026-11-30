@@ -20,8 +20,8 @@ const split = new pg.Client({
 
 
 //database schema:
-    // Users table: user_id [PK] (int), username (varchar(255)), password (varchar(255))
-    // Expenses table: user_id[PK][FK] (int), amount (numeric(10,2)), description (varchar(255)), date (date), type (varchar(255))
+    // Users table: user_id [PK] (int), full_name (varchar(255)), email (varchar(255)), username (varchar(255)), password (varchar(255))
+    // Expenses table: expense_id [PK] (int), user_id [FK] (int), group_id [FK] (int), amount (numeric(10,2)), description (varchar(255)), date (date), type (varchar(255))
     // Members table: user_id [PK][FK] (int), group_1 [FK] (int), group_2 [FK] (int), group_3 [FK] (int), group_4 [FK] (int), group_5 [FK] (int)
     // Groups table: group_id [PK] (int), name (varchar(255)), created_by [FK] (int) 
         //*Each member can belong to up to 5 groups
@@ -32,7 +32,8 @@ const split = new pg.Client({
     // create a new database
     // right click on it, select restore
     // select the splitData file to restore
-    // change the connection setup, port number, password, and database name if necessary
+    // run Database/migration.sql with the Query Tool
+    // set the connection values in server/.env (see README.md)
         
     
 
@@ -222,7 +223,7 @@ app.post("/api/auth/login", async (req, res) => {
 // Function to get expenses for a specific user
 async function getExpenses(user_id) {
   
-    const results = await split.query('SELECT * FROM Expenses WHERE user_id = $1', [user_id]);
+    const results = await split.query('SELECT * FROM "Expenses" WHERE user_id = $1', [user_id]);
 
     if (results.rows.length > 0) {
         return results.rows;
@@ -251,7 +252,7 @@ async function getGroupIdsByUser(user_id) {
 
 // Function to get expenses for a specific group
 async function getExpensesByGroup(group_id) {
-    const results = await split.query('SELECT * FROM Expenses WHERE group_id = $1', [group_id]);
+    const results = await split.query('SELECT * FROM "Expenses" WHERE group_id = $1', [group_id]);
 
     if (results.rows.length > 0) {
         return results.rows;
@@ -287,7 +288,7 @@ async function getGroups(user_id) {
 // Function to add an expense
 async function addExpense(user_id, amount, date, description, type, group_id = null) {
     const results = await split.query(
-        'INSERT INTO Expenses (user_id, amount, date, description, type, group_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+        'INSERT INTO "Expenses" (user_id, amount, date, description, type, group_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
         [user_id, amount, date, description, type, group_id]
     );
     return results.rows[0];
@@ -311,7 +312,7 @@ async function addUser(password,username){
     );
     const results2 = await split.query(
         'INSERT INTO members (user_id) VALUES ($1) RETURNING *',
-        [results.rows[0].id]
+        [results.rows[0].user_id]
     );
     return results.rows[0];
 }
