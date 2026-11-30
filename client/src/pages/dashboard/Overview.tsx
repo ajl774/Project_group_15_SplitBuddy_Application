@@ -2,28 +2,22 @@ import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
-  CalendarDays,
-  House,
   Plus,
   ReceiptText,
   Users,
   WalletCards,
 } from "lucide-react";
-import Avatar from "../../components/Avatar";
+import { useNavigate } from "react-router-dom";
 import EmptyState from "../../components/EmptyState";
 import ExpenseRow from "../../components/ExpenseRow";
+import GroupIcon from "../../components/GroupIcon";
 import PageTitle from "../../components/PageTitle";
+import PersonAvatar from "../../components/PersonAvatar";
 import { useAuth } from "../../context/AuthContext";
-import { groups, people } from "../../data/mockData";
+import { useData } from "../../context/DataContext";
 import { useDashboard } from "../../layouts/DashboardLayout";
-import type { Group } from "../../types";
-import { firstName, money } from "../../utils/format";
-
-const groupIcons: Record<Group["icon"], typeof House> = {
-  home: House,
-  users: Users,
-  calendar: CalendarDays,
-};
+import { netByPerson, sumCents } from "../../utils/balances";
+import { firstName, formatCents, plural, signedCents } from "../../utils/format";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -34,13 +28,16 @@ function greeting() {
 
 export default function Overview() {
   const { user } = useAuth();
-  const { expenses, goTo, openAddExpense } = useDashboard();
+  const { balances, expenses, groups, nameOf } = useData();
+  const { goTo, openAddExpense } = useDashboard();
+  const navigate = useNavigate();
 
-  // Balances placeholder: derived from mock per-person balances until the API provides them.
-  const owedToYou = people.filter((p) => p.amount > 0).reduce((sum, p) => sum + p.amount, 0);
-  const youOwe = people.filter((p) => p.amount < 0).reduce((sum, p) => sum - p.amount, 0);
+  const people = netByPerson(balances).filter((p) => p.cents !== 0);
+  const owedToYou = sumCents(balances.filter((b) => b.cents > 0));
+  const youOwe = -sumCents(balances.filter((b) => b.cents < 0));
   const net = owedToYou - youOwe;
-  const today = new Date().toLocaleDateString("en-US", {
+  const recent = [...expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  const todayLabel = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -50,11 +47,15 @@ export default function Overview() {
     <>
       <div className="hero-row">
         <PageTitle
-          eyebrow={today}
+          eyebrow={todayLabel}
           title={`${greeting()}, ${firstName(user?.name ?? "there")}.`}
           copy="Here’s where things stand with your shared expenses."
         />
-        <button className="primary-button" onClick={openAddExpense}>
+        <button
+          className="primary-button"
+          onClick={() => openAddExpense()}
+          aria-label="Add expense"
+        >
           <Plus size={17} /> Add expense
         </button>
       </div>
@@ -62,15 +63,13 @@ export default function Overview() {
       <section className="balance-card">
         <div className="balance-copy">
           <span className="balance-label">Your total balance</span>
-          <strong>
-            {net >= 0 ? "+" : "−"}
-            {money(Math.abs(net))}
-          </strong>
+          <strong>{signedCents(net)}</strong>
           <p>
-            {net >= 0 ? "You’re owed" : "You owe"} across {groups.length} groups
+            {net > 0 ? "You’re owed" : net < 0 ? "You owe" : "All settled"} across{" "}
+            {plural(groups.length, "group")}
           </p>
           <div className="balance-actions">
-            <button onClick={() => goTo("split")}>
+            <button onClick={() => goTo("payments")}>
               Settle up <ArrowRight size={15} />
             </button>
             <button onClick={() => goTo("reports")}>View details</button>
@@ -82,7 +81,7 @@ export default function Overview() {
               <ArrowDownLeft size={17} />
             </span>
             <p>
-              You are owed <strong>{money(owedToYou)}</strong>
+              You are owed <strong>{formatCents(owedToYou)}</strong>
             </p>
           </div>
           <div>
@@ -90,7 +89,7 @@ export default function Overview() {
               <ArrowUpRight size={17} />
             </span>
             <p>
-              You owe <strong>{money(youOwe)}</strong>
+              You owe <strong>{formatCents(youOwe)}</strong>
             </p>
           </div>
         </div>
@@ -99,28 +98,27 @@ export default function Overview() {
       </section>
 
       <div className="overview-grid">
-        {/* Balances placeholder */}
         <section className="panel">
           <div className="section-title">
             <div>
               <h2>Balances</h2>
               <p>Who owes what</p>
             </div>
-            <button className="text-button" onClick={() => goTo("split")}>
+            <button className="text-button" onClick={() => goTo("payments")}>
               See all <ArrowRight size={15} />
             </button>
           </div>
           {people.length ? (
             <div className="people-list">
-              {people.map((person) => (
-                <div className="person-row" key={person.name}>
-                  <Avatar initials={person.initials} tone={person.tone} />
+              {people.map(({ personId, cents }) => (
+                <div className="person-row" key={personId}>
+                  <PersonAvatar id={personId} />
                   <div>
-                    <strong>{person.name}</strong>
-                    <span>{person.amount > 0 ? "owes you" : "you owe"}</span>
+                    <strong>{nameOf(personId)}</strong>
+                    <span>{cents > 0 ? "owes you" : "you owe"}</span>
                   </div>
-                  <strong className={person.amount > 0 ? "positive" : "negative"}>
-                    {money(Math.abs(person.amount))}
+                  <strong className={cents > 0 ? "positive" : "negative"}>
+                    {formatCents(Math.abs(cents))}
                   </strong>
                 </div>
               ))}
@@ -134,32 +132,30 @@ export default function Overview() {
           )}
         </section>
 
-        {/* Groups placeholder */}
         <section className="panel">
           <div className="section-title">
             <div>
               <h2>Active groups</h2>
               <p>Your shared spaces</p>
             </div>
-            <button className="icon-button" aria-label="Create group">
-              <Plus size={18} />
+            <button className="text-button" onClick={() => goTo("groups")}>
+              Manage <ArrowRight size={15} />
             </button>
           </div>
           {groups.length ? (
             <div className="group-grid">
               {groups.map((group) => {
-                const Icon = groupIcons[group.icon];
+                const cents = sumCents(balances.filter((b) => b.groupId === group.id));
                 return (
-                  <button className="group-card" key={group.id}>
-                    <span className={`group-icon ${group.tone}`}>
-                      <Icon size={20} />
-                    </span>
+                  <button
+                    className="group-card"
+                    key={group.id}
+                    onClick={() => navigate(`/dashboard/groups/${group.id}`)}
+                  >
+                    <GroupIcon icon={group.icon} tone={group.tone} />
                     <strong>{group.name}</strong>
-                    <small>{group.members} members</small>
-                    <b className={group.balance >= 0 ? "positive" : "negative"}>
-                      {group.balance >= 0 ? "+" : "−"}
-                      {money(Math.abs(group.balance))}
-                    </b>
+                    <small>{plural(group.memberIds.length, "member")}</small>
+                    <b className={cents >= 0 ? "positive" : "negative"}>{signedCents(cents)}</b>
                   </button>
                 );
               })}
@@ -174,20 +170,19 @@ export default function Overview() {
         </section>
       </div>
 
-      {/* Expenses placeholder */}
       <section className="panel recent-panel">
         <div className="section-title">
           <div>
-            <h2>Recent activity</h2>
+            <h2>Recent expenses</h2>
             <p>Your latest shared expenses</p>
           </div>
           <button className="text-button" onClick={() => goTo("expenses")}>
             All expenses <ArrowRight size={15} />
           </button>
         </div>
-        {expenses.length ? (
+        {recent.length ? (
           <div className="expense-list">
-            {expenses.slice(0, 4).map((expense) => (
+            {recent.map((expense) => (
               <ExpenseRow expense={expense} key={expense.id} />
             ))}
           </div>
@@ -197,7 +192,7 @@ export default function Overview() {
             title="No expenses yet"
             copy="Add your first shared expense to see it here."
             action={
-              <button className="primary-button" onClick={openAddExpense}>
+              <button className="primary-button" onClick={() => openAddExpense()}>
                 <Plus size={16} /> Add expense
               </button>
             }
