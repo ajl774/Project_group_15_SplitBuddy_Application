@@ -54,9 +54,9 @@ export default function Login() {
             placeholder="Your username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-    a       utoFocus
+            autoFocus
           />
-      </label>
+        </label>
         <label className="field-label">
           Password
           <div className="amount-input password-input">

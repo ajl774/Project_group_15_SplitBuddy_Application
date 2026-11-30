@@ -12,6 +12,7 @@ export default function Signup() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -23,6 +24,7 @@ export default function Signup() {
   const validate = () => {
     if (!name.trim()) return "Please enter your name.";
     if (!EMAIL_RE.test(email.trim())) return "Please enter a valid email address.";
+    if (!username.trim()) return "Please choose a username.";
     if (password.length < 8) return "Password must be at least 8 characters.";
     if (password !== confirm) return "Passwords don’t match.";
     return "";
@@ -35,7 +37,7 @@ export default function Signup() {
     if (problem) return;
     setSubmitting(true);
     try {
-      await signUp(name, email, password);
+      await signUp(name, email, username, password);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -72,6 +74,15 @@ export default function Signup() {
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <label className="field-label">
+          Username
+          <input
+            autoComplete="username"
+            placeholder="Choose a username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
           />
         </label>
         <label className="field-label">

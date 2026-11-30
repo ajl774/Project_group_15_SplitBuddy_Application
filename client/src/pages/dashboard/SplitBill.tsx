@@ -1,28 +1,33 @@
-import { ArrowRight, Check, ChevronDown, CircleDollarSign, Users } from "lucide-react";
+import { ArrowRight, Check, CircleDollarSign } from "lucide-react";
 import { useState } from "react";
-import Avatar from "../../components/Avatar";
+import { DetailFields, PeoplePicker, SplitMethodFields } from "../../components/ExpenseFields";
 import PageTitle from "../../components/PageTitle";
-import { money } from "../../utils/format";
+import PersonAvatar from "../../components/PersonAvatar";
+import { useExpenseForm } from "../../components/useExpenseForm";
+import { useData } from "../../context/DataContext";
+import { useDashboard } from "../../layouts/DashboardLayout";
+import { ME } from "../../utils/balances";
+import { formatCents } from "../../utils/format";
 
-const attendees = [
-  ["You", "ME", "purple"],
-  ["Maya", "MC", "blue"],
-  ["Noah", "NW", "pink"],
-  ["Jamie", "JL", "green"],
-] as const;
+const methodCopy = {
+  equal: "Everyone pays an equal share.",
+  amount: "Everyone pays the amount you set.",
+  percent: "Everyone pays a percentage of the bill.",
+};
 
 export default function SplitBill() {
-  const [amount, setAmount] = useState("186.00");
-  const [selected, setSelected] = useState<string[]>(["You", "Maya", "Noah"]);
-  const [saved, setSaved] = useState(false);
-  const amountNumber = Number(amount) || 0;
-  const share = selected.length ? amountNumber / selected.length : 0;
+  const { nameOf } = useData();
+  const { goTo } = useDashboard();
+  const form = useExpenseForm();
+  const [savedTitle, setSavedTitle] = useState("");
+  const { cents, errors, method, paidBy, participants, showErrors, split } = form;
+  const problem = errors.title || errors.amount || errors.date || errors.split;
 
-  const toggle = (name: string) => {
-    setSaved(false);
-    setSelected((current) =>
-      current.includes(name) ? current.filter((item) => item !== name) : [...current, name],
-    );
+  const save = () => {
+    const title = form.title.trim();
+    if (!form.submit()) return setSavedTitle("");
+    setSavedTitle(title);
+    form.reset();
   };
 
   return (
@@ -32,6 +37,15 @@ export default function SplitBill() {
         title="Split a bill"
         copy="Add the details and we’ll do the math for everyone."
       />
+      {savedTitle && (
+        <div className="saved-banner" role="status">
+          <Check size={16} strokeWidth={3} />
+          <span>“{savedTitle}” was added to your expenses.</span>
+          <button className="text-button" onClick={() => goTo("expenses")}>
+            View expenses <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
       <div className="split-layout">
         <section className="panel split-form">
           <div className="step-label">
@@ -41,35 +55,7 @@ export default function SplitBill() {
               <small>What are you splitting?</small>
             </div>
           </div>
-          <label className="field-label">
-            Description
-            <input defaultValue="Dinner at Sora" />
-          </label>
-          <div className="two-fields">
-            <label className="field-label">
-              Total amount
-              <div className="amount-input">
-                <span>$</span>
-                <input
-                  value={amount}
-                  onChange={(e) => {
-                    setAmount(e.target.value);
-                    setSaved(false);
-                  }}
-                  inputMode="decimal"
-                />
-              </div>
-            </label>
-            <label className="field-label">
-              Group
-              <button className="select-input" type="button">
-                <span>
-                  <Users size={16} /> Weekend Crew
-                </span>
-                <ChevronDown size={16} />
-              </button>
-            </label>
-          </div>
+          <DetailFields form={form} />
           <div className="divider" />
           <div className="step-label">
             <span>2</span>
@@ -78,24 +64,7 @@ export default function SplitBill() {
               <small>Select everyone who shared this expense</small>
             </div>
           </div>
-          <div className="attendee-grid">
-            {attendees.map(([name, initials, tone]) => {
-              const isSelected = selected.includes(name);
-              return (
-                <button
-                  className={`attendee ${isSelected ? "selected" : ""}`}
-                  onClick={() => toggle(name)}
-                  key={name}
-                >
-                  <Avatar initials={initials} tone={tone} />
-                  <strong>{name}</strong>
-                  <span className="check-circle">
-                    {isSelected && <Check size={13} strokeWidth={3} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <PeoplePicker form={form} />
           <div className="divider" />
           <div className="step-label">
             <span>3</span>
@@ -104,11 +73,7 @@ export default function SplitBill() {
               <small>How should this bill be divided?</small>
             </div>
           </div>
-          <div className="method-tabs">
-            <button className="active">Equally</button>
-            <button>By amount</button>
-            <button>By percentage</button>
-          </div>
+          <SplitMethodFields form={form} />
         </section>
         <aside className="panel summary-card">
           <div>
@@ -116,40 +81,32 @@ export default function SplitBill() {
               <CircleDollarSign size={23} />
             </span>
             <h2>Split summary</h2>
-            <p>Everyone pays an equal share.</p>
+            <p>{methodCopy[method]}</p>
           </div>
           <div className="summary-total">
             <span>Total</span>
-            <strong>{money(amountNumber)}</strong>
+            <strong>{formatCents(cents)}</strong>
           </div>
           <div className="split-people">
-            {attendees
-              .filter(([name]) => selected.includes(name))
-              .map(([name, initials, tone]) => (
-                <div key={name}>
-                  <Avatar initials={initials} tone={tone} small />
-                  <span>{name}</span>
-                  <strong>{money(share)}</strong>
-                </div>
-              ))}
+            {participants.map((id) => (
+              <div key={id}>
+                <PersonAvatar id={id} small />
+                <span>{nameOf(id)}</span>
+                <strong>{formatCents(split.shares[id] ?? 0)}</strong>
+              </div>
+            ))}
           </div>
-          <button
-            className={`primary-button full-button ${saved ? "saved" : ""}`}
-            onClick={() => setSaved(true)}
-            disabled={!selected.length}
-          >
-            {saved ? (
-              <>
-                <Check size={17} /> Expense added
-              </>
-            ) : (
-              <>
-                Split {money(amountNumber)} <ArrowRight size={17} />
-              </>
-            )}
+          {showErrors && problem && (
+            <p className="dash-error" role="alert">
+              {problem}
+            </p>
+          )}
+          <button className="primary-button full-button" onClick={save}>
+            Split {formatCents(cents)} <ArrowRight size={17} />
           </button>
           <small className="summary-note">
-            You paid this expense · {selected.length} people selected
+            {paidBy === ME ? "You" : nameOf(paidBy)} paid this expense ·{" "}
+            {participants.length === 1 ? "1 person" : `${participants.length} people`} selected
           </small>
         </aside>
       </div>
