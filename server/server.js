@@ -25,6 +25,11 @@ const split = new pg.Client({
     // Members table: user_id [PK][FK] (int), group_1 [FK] (int), group_2 [FK] (int), group_3 [FK] (int), group_4 [FK] (int), group_5 [FK] (int)
     // Groups table: group_id [PK] (int), name (varchar(255)), created_by [FK] (int) 
         //*Each member can belong to up to 5 groups
+        //*Each expense can be associated with a group or not (group_id can be null)
+    //Expense splits table: split_id [PK] (int), expense_id [FK] (int), user_id [FK] (int), user_total (numeric(10,2)), user_paid (numeric(10,2)), split_type (int))
+        //*split_type: 0 = even, 1 = percentage, 2 = exact_value
+    //Payments table: expense_id [PK][FK] (int), total_amount (numeric(10,2)), total_paid (numeric(10,2)), due_date (date), status (varchar(255))
+        //status: pending, paid, overdue 
 
 //How to connect to the database:
     // copy the splitData file
@@ -220,15 +225,27 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 
-// Function to get expenses for a specific user
+// Function to get expenses for a specific user including group expenses they are added in.
 async function getExpenses(user_id) {
-  
-    const results = await split.query('SELECT * FROM "Expenses" WHERE user_id = $1', [user_id]);
+    const results = await split.query(
+        'SELECT * FROM expenses WHERE user_id = $1',
+        [user_id]
+    );
 
-    if (results.rows.length > 0) {
-        return results.rows;
+    const expensesById = new Map(
+        results.rows.map(expense => [expense.expense_id, expense])
+    );
+
+    const userGroups = await getGroupIdsByUser(user_id);
+
+    for (const groupId of userGroups) {
+        const groupExpenses = await getExpensesByGroup(groupId);
+        for (const expense of groupExpenses) {
+            expensesById.set(expense.expense_id, expense);
+        }
     }
-    return []; 
+
+    return [...expensesById.values()];
 }
 
 //returns a list of group ids corresponding to a user
@@ -252,7 +269,7 @@ async function getGroupIdsByUser(user_id) {
 
 // Function to get expenses for a specific group
 async function getExpensesByGroup(group_id) {
-    const results = await split.query('SELECT * FROM "Expenses" WHERE group_id = $1', [group_id]);
+    const results = await split.query('SELECT * FROM expenses WHERE group_id = $1', [group_id]);
 
     if (results.rows.length > 0) {
         return results.rows;
@@ -288,7 +305,7 @@ async function getGroups(user_id) {
 // Function to add an expense
 async function addExpense(user_id, amount, date, description, type, group_id = null) {
     const results = await split.query(
-        'INSERT INTO "Expenses" (user_id, amount, date, description, type, group_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
+        'INSERT INTO expenses (user_id, amount, date, description, type, group_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *',
         [user_id, amount, date, description, type, group_id]
     );
     return results.rows[0];
@@ -397,8 +414,161 @@ async function removeUserFromGroup(user_id, group_id) {
     return results.rows[0];
 }
 
+ // Implementation for updating payment status
+async function updatePaymentStatus(expense_id, payment = 0) {
+   const results = await split.query('UPDATE payments SET total_paid = total_paid + $1 WHERE expense_id = $2 RETURNING *', [payment, expense_id]);
+   if (results.rows.length === 0) {
+       throw new Error('Expense not found');
+   }
+   const totalPaid = results.rows[0].total_paid;
+   const totalAmount = results.rows[0].total_amount;
+   const dueDate = results.rows[0].due_date;
+   if (totalPaid < totalAmount && new Date() > new Date(dueDate)) {
+        await split.query('UPDATE payments SET status = $1 WHERE expense_id = $2', ['overdue', expense_id]);
+    }
+   else if (totalPaid >= totalAmount) {
+       await split.query('UPDATE payments SET status = $1 WHERE expense_id = $2', ['paid', expense_id]);
+   }
+   return results.rows[0];
+}
 
+async function getOutstandingBalance(expense_id) {
+    const results = await split.query(
+        `SELECT SUM(p.total_amount - p.total_paid) AS outstanding_balance
+         FROM payments p
+         WHERE p.expense_id = $1`,
+        [expense_id]
+    );
+    return results.rows[0].outstanding_balance || 0;
+}
 
+async function getIndividualOutstandingBalance(user_id, expense_id) {
+    const results = await split.query(
+        `SELECT user_total, user_paid
+         FROM expense_splits
+         WHERE user_id = $1 AND expense_id = $2`,
+        [user_id, expense_id]
+    );
+    if (results.rows.length === 0) {
+        throw new Error('User is not part of this expense');
+    }
+
+    const outstanding = Number(results.rows[0].user_total) - Number(results.rows[0].user_paid);
+    return outstanding > 0 ? outstanding : 0;
+}
+
+async function getUserPaymentStatus(user_id, expense_id) {
+    const results = await split.query(
+        `SELECT user_paid
+            FROM expense_splits
+            WHERE user_id = $1 AND expense_id = $2`,
+        [user_id, expense_id]
+    );
+    return results.rows.length > 0 ? results.rows[0].user_paid : null;
+}
+
+async function getPaymentHistory(user_id) {
+    const results = await split.query(
+        `SELECT
+             e.expense_id,
+             e.description,
+             e.date,
+             e.group_id,
+             e.user_id AS paid_by_user_id,
+             es.user_total,
+             es.user_paid,
+             p.total_amount,
+             p.total_paid,
+             p.due_date,
+             p.status
+         FROM expense_splits es
+         JOIN expenses e ON e.expense_id = es.expense_id
+         JOIN payments p ON p.expense_id = es.expense_id
+         WHERE es.user_id = $1
+         ORDER BY e.date DESC, e.expense_id DESC`,
+        [user_id]
+    );
+
+    return results.rows.map(payment => {
+        const userTotal = Number(payment.user_total);
+        const userPaid = Number(payment.user_paid);
+
+        return {
+            expense_id: payment.expense_id,
+            description: payment.description,
+            date: payment.date,
+            group_id: payment.group_id,
+            paid_by_user_id: payment.paid_by_user_id,
+            user_total: userTotal,
+            user_paid: userPaid,
+            outstanding: Math.max(userTotal - userPaid, 0),
+            total_amount: Number(payment.total_amount),
+            total_paid: Number(payment.total_paid),
+            due_date: payment.due_date,
+            status: payment.status
+        };
+    });
+}
+
+async function createExpenseReport(user_id){
+    const expenses = await getExpenses(user_id);
+    let GroupExpenseAmount = 0;
+    let UserAmount = 0;
+    let GroupOutstanding = 0;
+    let UserOutstanding = 0;
+
+    for (const expense of expenses) {
+        GroupExpenseAmount += Number(expense.amount);
+
+        if (expense.user_id == user_id) {
+            UserAmount += Number(expense.amount);
+            UserOutstanding += await getIndividualOutstandingBalance(user_id, expense.expense_id);
+        }
+
+        GroupOutstanding += Number(await getOutstandingBalance(expense.expense_id));
+    }
+
+    const totalUserPaid = UserAmount - UserOutstanding;
+    const totalGroupPaid = GroupExpenseAmount - GroupOutstanding;
+
+    return {
+        GroupExpenseAmount,
+        UserAmount,
+        GroupOutstanding,
+        UserOutstanding,
+        totalUserPaid,
+        totalGroupPaid
+    };
+}
+
+/*
+async function sendReminderEmail(user_id, expense_id) {
+    const userResult = await split.query(
+        `SELECT email, full_name
+        FROM users
+         WHERE user_id = $1`,
+        [user_id]
+    );
+
+    if (userResult.rows.length === 0) {
+        throw new Error('User not found');
+    }
+
+    const expenseResult = await split.query(
+        `SELECT description, total_amount
+         FROM expenses
+         WHERE expense_id = $1`,
+        [expense_id]
+    );
+
+    if (expenseResult.rows.length === 0) {
+        throw new Error('Expense not found');
+    }
+
+    // Implementation for sending reminder email
+
+}
+*/
 
 
 startServer();

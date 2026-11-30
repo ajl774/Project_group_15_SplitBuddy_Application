@@ -47,9 +47,9 @@ PORT=5000
 | `users`    | `user_id` (PK), `username`, `password`, `full_name`, `email`             |
 | `members`  | `user_id` (PK, FK), `group_1` … `group_5`                                |
 | `groups`   | `group_id` (PK), `name`, `creator` (FK)                                  |
-| `Expenses` | `expense_id` (PK), `user_id` (FK), `amount`, `date`, `description`, `type`, `group_id` (FK) |
+| `expenses` | `expense_id` (PK), `user_id` (FK), `amount`, `date`, `description`, `type`, `group_id` (FK) |
 
-`Expenses` is capitalized, so queries must quote it: `"Expenses"`.
+
 
 Each user can belong to up to 5 groups.
 

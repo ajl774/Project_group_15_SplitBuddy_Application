@@ -17,11 +17,11 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'public'
-          AND table_name = 'Expenses'
+          AND table_name = 'expenses'
           AND column_name = 'expense_id'
     ) THEN
-        ALTER TABLE public."Expenses" DROP CONSTRAINT IF EXISTS "Expenses_pkey";
-        ALTER TABLE public."Expenses"
+        ALTER TABLE public.expenses DROP CONSTRAINT IF EXISTS expenses_pkey;
+        ALTER TABLE public.expenses
             ADD COLUMN expense_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY;
     END IF;
 END $$;
