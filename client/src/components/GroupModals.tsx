@@ -1,14 +1,22 @@
+
 import { useState } from "react";
 import { MAX_GROUPS, useData } from "../context/DataContext";
 import type { Group } from "../types";
 import GroupIcon, { groupIcons } from "./GroupIcon";
 import Modal, { FormError } from "./Modal";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const icons = Object.keys(groupIcons) as Group["icon"][];
 const tones: Group["tone"][] = ["violet", "blue", "pink"];
 
-/** Creates a group, or edits one when `group` is given. */
+const demoUsers = [
+  { id: "alex", name: "Alex Johnson", email: "alex@example.com" },
+  { id: "sarah", name: "Sarah Miller", email: "sarah@example.com" },
+  { id: "chris", name: "Chris Davis", email: "chris@example.com" },
+  { id: "emily", name: "Emily Wilson", email: "emily@example.com" },
+  { id: "james", name: "James Taylor", email: "james@example.com" },
+];
+
+/** Creates a group, or edits one when group is given. */
 export function GroupModal({
   group,
   onClose,
@@ -28,15 +36,28 @@ export function GroupModal({
 
   const submit = () => {
     const clean = name.trim();
+
     if (!clean) return setError("Enter a group name.");
+
     if (
-      groups.some((g) => g.id !== group?.id && g.name.toLowerCase() === clean.toLowerCase())
+      groups.some(
+        (g) =>
+          g.id !== group?.id &&
+          g.name.toLowerCase() === clean.toLowerCase(),
+      )
     ) {
       return setError("You already have a group with that name.");
     }
-    const id = saveGroup({ name: clean, icon, tone }, group?.id);
-    onClose();
-    onSaved?.(id);
+
+    try {
+      const id = saveGroup({ name: clean, icon, tone }, group?.id);
+      onClose();
+      onSaved?.(id);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not save the group.",
+      );
+    }
   };
 
   return (
@@ -57,6 +78,7 @@ export function GroupModal({
           onChange={(e) => setName(e.target.value)}
         />
       </label>
+
       <fieldset className="icon-picker">
         <legend>Type</legend>
         {icons.map((id) => (
@@ -72,6 +94,7 @@ export function GroupModal({
           </button>
         ))}
       </fieldset>
+
       <fieldset className="icon-picker">
         <legend>Color</legend>
         {tones.map((id) => (
@@ -87,43 +110,51 @@ export function GroupModal({
           </button>
         ))}
       </fieldset>
+
       <FormError>{error}</FormError>
     </Modal>
   );
 }
 
-/** Adds an existing friend or a new person to a group. */
-export function AddMemberModal({ group, onClose }: { group: Group; onClose: () => void }) {
+/** Adds a locally stored demo member to a group. */
+export function AddMemberModal({
+  group,
+  onClose,
+}: {
+  group: Group;
+  onClose: () => void;
+}) {
   const { addMember, groupCountOf, people } = useData();
-  const available = people.filter((p) => !group.memberIds.includes(p.id));
-  const [choice, setChoice] = useState(available.length ? String(available[0].id) : "new");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [choice, setChoice] = useState("");
   const [error, setError] = useState("");
 
+  const available = demoUsers.filter(
+    (demo) => !people.some((person) => person.name === demo.name),
+  );
+
   const submit = () => {
-    if (choice !== "new") {
-      const id = Number(choice);
-      if (groupCountOf(id) >= MAX_GROUPS) {
-        return setError(`That person is already in ${MAX_GROUPS} groups.`);
-      }
-      addMember(group.id, id);
-      return onClose();
+    const person = demoUsers.find((p) => p.id === choice);
+
+    if (!person) {
+      setError("Please select a member.");
+      return;
     }
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanName) return setError("Enter a name.");
-    if (cleanEmail && !EMAIL_RE.test(cleanEmail)) return setError("Enter a valid email address.");
-    if (
-      people.some(
-        (p) =>
-          p.name.toLowerCase() === cleanName.toLowerCase() ||
-          (cleanEmail && p.email === cleanEmail),
-      )
-    ) {
-      return setError("You already have a friend with that name or email.");
+
+    if (people.some((p) => p.name === person.name)) {
+      setError("This demo member has already been added.");
+      return;
     }
-    addMember(group.id, { name: cleanName, ...(cleanEmail ? { email: cleanEmail } : {}) });
+
+    if (groupCountOf(-1) >= MAX_GROUPS) {
+      setError("This person has reached the group limit.");
+      return;
+    }
+
+    addMember(group.id, {
+      name: person.name,
+      email: person.email,
+    });
+
     onClose();
   };
 
@@ -136,33 +167,27 @@ export function AddMemberModal({ group, onClose }: { group: Group; onClose: () =
       onSubmit={submit}
     >
       <label className="field-label">
-        Person
-        <select value={choice} onChange={(e) => setChoice(e.target.value)}>
+        Select a demo member
+        <select
+          value={choice}
+          onChange={(e) => {
+            setChoice(e.target.value);
+            setError("");
+          }}
+        >
+          <option value="">Choose a person...</option>
           {available.map((person) => (
-            <option value={person.id} key={person.id}>
-              {person.name}
+            <option key={person.id} value={person.id}>
+              {person.name} ({person.email})
             </option>
           ))}
-          <option value="new">Someone new…</option>
         </select>
       </label>
-      {choice === "new" && (
-        <>
-          <label className="field-label">
-            Name
-            <input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label className="field-label">
-            Email (optional)
-            <input
-              type="email"
-              maxLength={255}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-        </>
+
+      {available.length === 0 && (
+        <p>All demo members have already been added.</p>
       )}
+
       <FormError>{error}</FormError>
     </Modal>
   );

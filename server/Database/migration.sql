@@ -33,4 +33,28 @@ UPDATE public.users
 SET password = public.crypt(password, public.gen_salt('bf', 12))
 WHERE password !~ '^\$2[aby]\$[0-9]{2}\$.{53}$';
 
+
+-- ==========================================
+-- PHASE 2: NOTIFICATIONS TABLE
+-- ==========================================
+
+CREATE TABLE IF NOT EXISTS public.notifications (
+    notification_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES public.users(user_id) ON DELETE CASCADE,
+    expense_id integer REFERENCES public.expenses(expense_id) ON DELETE CASCADE,
+    notification_type varchar(50) NOT NULL,
+    message varchar(500) NOT NULL,
+    is_read boolean NOT NULL DEFAULT FALSE,
+    created_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS notifications_user_id_idx
+ON public.notifications(user_id);
+
+CREATE INDEX IF NOT EXISTS notifications_unread_idx
+ON public.notifications(user_id, is_read);
+
+
 COMMIT;
+
+
